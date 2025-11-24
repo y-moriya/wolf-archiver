@@ -193,27 +193,131 @@ RSpec.describe WolfArchiver::WolfArchiver do
     end
 
     describe '#discover_village_ids' do
-      let(:village_list_html) do
-        <<~HTML
-          <html>
-            <body>
-              <a href="?cmd=vlog&vid=1&turn=0">Village 1</a>
-              <a href="?cmd=vlog&vid=2&turn=0">Village 2</a>
-              <a href="?cmd=other">Other Link</a>
-              <a href="?vid=3&cmd=vlog">Village 3</a>
-            </body>
-          </html>
-        HTML
+      context 'when extracting from links' do
+        let(:village_list_html) do
+          <<~HTML
+            <html>
+              <body>
+                <a href="?cmd=vlog&vid=1&turn=0">Village 1</a>
+                <a href="?cmd=vlog&vid=2&turn=0">Village 2</a>
+                <a href="?cmd=other">Other Link</a>
+                <a href="?vid=3&cmd=vlog">Village 3</a>
+              </body>
+            </html>
+          HTML
+        end
+
+        before do
+          allow(WolfArchiver::EncodingConverter).to receive(:to_utf8).with(village_list_html, 'Shift_JIS').and_return(village_list_html)
+          allow(fetcher).to receive(:fetch).with("#{base_url}?cmd=vlist")
+                                           .and_return(double(success?: true, body: village_list_html, status: 200))
+        end
+
+        it 'extracts village IDs from links' do
+          ids = subject.send(:discover_village_ids)
+          expect(ids).to eq([1, 2, 3])
+        end
       end
 
-      before do
-        allow(fetcher).to receive(:fetch).with("#{base_url}?cmd=vlist")
-                                         .and_return(double(success?: true, body: village_list_html, status: 200))
+      context 'when extracting from select options (lowercase HTML)' do
+        let(:village_list_html) do
+          <<~HTML
+            <html>
+              <body>
+                <select name="VILLAGENO">
+                  <option value="1">村 1番</option>
+                  <option value="2">村 2番</option>
+                  <option value="10">村 10番</option>
+                </select>
+              </body>
+            </html>
+          HTML
+        end
+
+        let(:pages_config_with_select) do
+          pages_config.merge(village_list_select_name: 'VILLAGENO')
+        end
+
+        before do
+          allow(site_config).to receive(:pages).and_return(pages_config_with_select)
+          allow(WolfArchiver::EncodingConverter).to receive(:to_utf8).with(village_list_html, 'Shift_JIS').and_return(village_list_html)
+          allow(fetcher).to receive(:fetch).with("#{base_url}?cmd=vlist")
+                                           .and_return(double(success?: true, body: village_list_html, status: 200))
+        end
+
+        it 'extracts village IDs from select option values' do
+          ids = subject.send(:discover_village_ids)
+          expect(ids).to eq([1, 2, 10])
+        end
       end
 
-      it 'extracts village IDs from links' do
-        ids = subject.send(:discover_village_ids)
-        expect(ids).to eq([1, 2, 3])
+      context 'when extracting from select options (uppercase HTML)' do
+        let(:village_list_html) do
+          <<~HTML
+            <HTML>
+              <BODY>
+                <SELECT name="VILLAGENO">
+                  <OPTION value="1">村 1番</OPTION>
+                  <OPTION value="2">村 2番</OPTION>
+                  <OPTION value="15">村 15番</OPTION>
+                </SELECT>
+              </BODY>
+            </HTML>
+          HTML
+        end
+
+        let(:pages_config_with_select) do
+          pages_config.merge(village_list_select_name: 'VILLAGENO')
+        end
+
+        before do
+          allow(site_config).to receive(:pages).and_return(pages_config_with_select)
+          allow(WolfArchiver::EncodingConverter).to receive(:to_utf8).with(village_list_html, 'Shift_JIS').and_return(village_list_html)
+          allow(fetcher).to receive(:fetch).with("#{base_url}?cmd=vlist")
+                                           .and_return(double(success?: true, body: village_list_html, status: 200))
+        end
+
+        it 'extracts village IDs from select option values (case-insensitive)' do
+          ids = subject.send(:discover_village_ids)
+          expect(ids).to eq([1, 2, 15])
+        end
+      end
+
+      context 'when using POST request' do
+        let(:village_list_html) do
+          <<~HTML
+            <HTML>
+              <BODY>
+                <SELECT name="VILLAGENO">
+                  <OPTION value="5">村 5番</OPTION>
+                  <OPTION value="10">村 10番</OPTION>
+                </SELECT>
+              </BODY>
+            </HTML>
+          HTML
+        end
+
+        let(:pages_config_with_post) do
+          pages_config.merge(
+            village_list_select_name: 'VILLAGENO',
+            village_list_method: 'POST',
+            village_list_form_data: { TXTLOGIN: '1', COMMAND: 'LOGVIEW' }
+          )
+        end
+
+        before do
+          allow(site_config).to receive(:pages).and_return(pages_config_with_post)
+          allow(WolfArchiver::EncodingConverter).to receive(:to_utf8).with(village_list_html, 'Shift_JIS').and_return(village_list_html)
+          allow(fetcher).to receive(:fetch_post).with('?cmd=vlist', { TXTLOGIN: '1', COMMAND: 'LOGVIEW' })
+                                                .and_return(double(success?: true, body: village_list_html, status: 200))
+        end
+
+        it 'uses POST request with form data' do
+          ids = subject.send(:discover_village_ids)
+          
+          expect(fetcher).to have_received(:fetch_post).with('?cmd=vlist', { TXTLOGIN: '1', COMMAND: 'LOGVIEW' })
+          expect(ids).to eq([5, 10])
+        end
       end
     end
 

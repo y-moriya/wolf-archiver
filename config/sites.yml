@@ -303,3 +303,80 @@ sites:
         path: 'users/userlist.html'
       # - pattern: '\?cmd=(\w+)'
       #   path: 'static/%{1}.html'
+
+  # サイト識別子（英数字とアンダースコアのみ）
+  sg_old:
+    # 表示名
+    name: "Are you a WereWolf? Shadow Gallery"
+    
+    # ベースURL
+    base_url: "http://localhost:8081/sg/old/"
+    
+    # 文字エンコーディング（Shift_JIS, EUC-JP, UTF-8）
+    encoding: "Shift_JIS"
+    
+    # リクエスト間隔（秒）
+    wait_time: 0
+    
+    # day範囲検出時の初期値（デフォルト: 0）
+    initial_day: 0
+    
+    # アセット設定
+    assets:
+      download: true
+      types:
+        - css
+        - js
+        - images
+      # css_dir: "assets/css"
+      # js_dir: "assets/js"
+      # images_dir: "assets/images"
+    
+    # リンク書き換え設定
+    link_rewrite:
+      enabled: true
+      exclude_domains: []
+      fallback: "#"
+    
+    # 村一覧HTML生成設定
+    generate_village_list_html: true  # trueの場合、village_list.htmlから村一覧のHTMLを生成
+    
+    # ページ定義
+    pages:
+      index: "jinro_index.htm"
+      village_list: "cgi-bin/cgi_jinro.cgi?log"
+      village_list_select_name: "VILLAGENO"  # 村ID一覧のselectタグのname属性
+      village_index: "cgi-bin/cgi_jinro.cgi?1763982019"
+      village: "cgi-bin/cgi_jinro.cgi?1763982019"
+      village_method: "POST"  # 村ページ取得のHTTPメソッド (GET/POST、デフォルト: GET)
+      village_form_data_template:  # 村ページPOSTリクエスト時のフォームデータテンプレート
+        VILLAGENO: "%{village_id}"
+        STORYTYPE: "3"
+        TXTLOGIN: "1"
+        COMMAND: "LOGVIEW"
+      static:
+        - "jinro_rule.htm"
+    
+    # パスマッピング（URL → ファイルパス）
+    path_mapping:
+      # パラメータベースのマッピング（新形式）
+      # URLパラメータの順序に依存せず、必要なパラメータで判定
+      # - params:
+      #     "NO": '(\d+)'
+      #   exact: true
+      #   path: 'villages/%{NO}/index.html'
+      # - params:
+      #     "NO": '(\d+)'
+      #     DATE: '(\d+)'
+      #   path: 'villages/%{NO}/day%{DATE}.html'
+      # - params:
+      #     "id": '(\w+)'
+      #   path: 'users/%{id}.html'
+
+      # 正規表現ベースのマッピング（旧形式・後方互換性維持）
+      - pattern: 'jinro_index.htm'
+        path: 'index.html'
+      - pattern: 'jinro_rule.htm'
+        path: 'static/jinro_rule.htm'
+      - pattern: 'cgi-bin/cgi_jinro.cgi\?log'
+        path: 'village_list_generated.html'

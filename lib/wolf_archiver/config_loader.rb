@@ -71,7 +71,8 @@ module WolfArchiver
   end
 
   class SiteConfig
-    attr_reader :name, :base_url, :encoding, :wait_time, :initial_day, :assets, :link_rewrite, :pages, :path_mapping
+    attr_reader :name, :base_url, :encoding, :wait_time, :initial_day, :assets, :link_rewrite, :pages, :path_mapping,
+                :generate_village_list_html
 
     def initialize(site_key, data)
       @site_key = site_key
@@ -104,6 +105,7 @@ module WolfArchiver
 
       @pages = (data['pages'] || {}).transform_keys(&:to_sym)
       @path_mapping = data['path_mapping'] || []
+      @generate_village_list_html = data['generate_village_list_html'] || false
 
       validate
     end

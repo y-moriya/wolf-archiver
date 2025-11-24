@@ -2,6 +2,7 @@
 # 詳細仕様: spec/wolf_archiver_spec.md を参照
 
 require 'tty-progressbar'
+require_relative 'village_list_generator'
 
 module WolfArchiver
   class WolfArchiver
@@ -154,13 +155,23 @@ module WolfArchiver
         pages << { url: "#{@site_config.base_url}#{query}", path: 'village_list.html' }
       end
 
+      # 村ページ取得のHTTPメソッドとフォームデータテンプレートを取得
+      village_method = @site_config.pages[:village_method]&.upcase || 'GET'
+      village_form_data_template = @site_config.pages[:village_form_data_template] || {}
+
       village_ids.each do |village_id|
         # 村のindexページを追加
         if (query = @site_config.pages[:village_index])
           query = query.gsub('%{village_id}', village_id.to_s)
           url = "#{@site_config.base_url}#{query}"
           path = "villages/#{village_id}/index.html"
-          pages << { url: url, path: path }
+          
+          page = { url: url, path: path }
+          if village_method == 'POST'
+            page[:method] = 'POST'
+            page[:form_data] = build_form_data(village_form_data_template, village_id: village_id)
+          end
+          pages << page
         end
 
         day_range = detect_day_range(village_id)
@@ -174,7 +185,12 @@ module WolfArchiver
           url = "#{@site_config.base_url}#{query}"
           path = "villages/#{village_id}/day#{day}.html"
 
-          pages << { url: url, path: path }
+          page = { url: url, path: path }
+          if village_method == 'POST'
+            page[:method] = 'POST'
+            page[:form_data] = build_form_data(village_form_data_template, village_id: village_id, date: day)
+          end
+          pages << page
 
           # メモページを追加
           if (memo_query = @site_config.pages[:village_memo])
@@ -206,6 +222,19 @@ module WolfArchiver
       end
 
       pages
+    end
+
+    # フォームデータテンプレートから実際のフォームデータを生成
+    def build_form_data(template, village_id: nil, date: nil)
+      form_data = {}
+      template.each do |key, value|
+        # 値が文字列の場合、テンプレート変数を置換
+        replaced_value = value.to_s
+                              .gsub('%{village_id}', village_id.to_s)
+                              .gsub('%{date}', date.to_s)
+        form_data[key] = replaced_value
+      end
+      form_data
     end
 
     def detect_day_range(village_id)
@@ -326,9 +355,18 @@ module WolfArchiver
       end
 
       url = "#{@site_config.base_url}#{query}"
-      @logger.info("村ID自動検出開始: #{url}")
+      method = @site_config.pages[:village_list_method]&.upcase || 'GET'
+      @logger.info("村ID自動検出開始: #{url} (#{method})")
 
-      result = @fetcher.fetch(url)
+      # HTTPリクエストを実行（GET or POST）
+      result = if method == 'POST'
+                 form_data = @site_config.pages[:village_list_form_data] || {}
+                 @logger.debug("POSTリクエスト: form_data=#{form_data.inspect}")
+                 @fetcher.fetch_post(query, form_data)
+               else
+                 @fetcher.fetch(query)
+               end
+
       unless result.success?
         @logger.error("村リストの取得に失敗: #{result.status}")
         return []
@@ -338,6 +376,32 @@ module WolfArchiver
       doc = Nokogiri::HTML(utf8_html)
 
       village_ids = Set.new
+
+      # selectタグのname属性が指定されている場合、そのoptionのvalueから村IDを抽出
+      select_name = @site_config.pages[:village_list_select_name]
+      if select_name
+        @logger.debug("selectタグから村IDを検出: name='#{select_name}'")
+        
+        # 大文字小文字を区別しないセレクター
+        selects = doc.xpath("//select[@name='#{select_name}'] | //SELECT[@name='#{select_name}']")
+        @logger.debug("検出されたselect要素数: #{selects.size}")
+        
+        selects.each do |select|
+          select.xpath(".//option | .//OPTION").each do |option|
+            value = option['value']
+            next unless value
+
+            # valueが数値の場合は村IDとして追加
+            if value.match(/^\d+$/)
+              village_ids.add(value.to_i)
+              @logger.debug("selectから村ID検出: #{value}")
+            end
+          end
+        end
+        @logger.info("selectタグから#{village_ids.size}件の村IDを検出")
+      end
+
+      # リンクからも村IDを抽出（従来の方法）
       doc.css('a').each do |link|
         href = link['href']
         next unless href
@@ -445,7 +509,16 @@ module WolfArchiver
 
       @logger.debug("ページ上書き: #{page[:path]}") if force && @storage.exist?(page[:path])
 
-      result = @fetcher.fetch(page[:url])
+      # HTTPリクエスト実行（GET or POST）
+      result = if page[:method] == 'POST' && page[:form_data]
+                 @logger.debug("POSTリクエスト: #{page[:url]}, form_data=#{page[:form_data].inspect}")
+                 # URLからbase_url以降の部分を抽出してfetcherに渡す
+                 # page[:url]は完全なURLなので、base_urlを除去する
+                 relative_path = page[:url].sub(@site_config.base_url, '')
+                 @fetcher.fetch_post(relative_path, page[:form_data])
+               else
+                 @fetcher.fetch(page[:url])
+               end
 
       raise "HTTP失敗: #{result.status}" unless result.success?
 
@@ -466,6 +539,32 @@ module WolfArchiver
       rewritten_html = rewriter.rewrite(parse_result, page[:path])
 
       @storage.save(page[:path], rewritten_html)
+      
+      # village_list.htmlを保存した場合、設定フラグに応じて簡易版HTMLを生成
+      generate_village_list_html(rewritten_html) if page[:path] == 'village_list.html'
+    end
+
+    # 村一覧の簡易版HTMLを生成
+    #
+    # @param html_content [String] village_list.htmlのHTMLコンテンツ
+    def generate_village_list_html(html_content)
+      @logger.info('村一覧の簡易版HTML生成を開始します')
+
+      # 設定フラグをチェック
+      return unless @site_config.generate_village_list_html
+      
+      begin
+        generator = VillageListGenerator.new(@site_config, @path_mapper)
+        generated_html = generator.generate(html_content)
+        
+        output_path = 'village_list_generated.html'
+        @storage.save(output_path, generated_html)
+        
+        @logger.info("村一覧の簡易版HTMLを生成しました: #{output_path}")
+      rescue StandardError => e
+        @logger.error("村一覧の簡易版HTML生成に失敗しました: #{e.message}")
+        @logger.debug(e.backtrace.join("\n"))
+      end
     end
 
     def build_result

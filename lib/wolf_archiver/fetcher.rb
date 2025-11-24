@@ -72,6 +72,64 @@ module WolfArchiver
       end
     end
 
+    def fetch_post(path, form_data = {})
+      url = build_url(path)
+      retries = 0
+
+      loop do
+        @logger.debug("HTTPリクエスト開始 (POST): #{url}, form_data=#{form_data.inspect}")
+        @rate_limiter.wait
+
+        begin
+          response = @client.post(url) do |req|
+            req.headers['Content-Type'] = 'application/x-www-form-urlencoded'
+            req.body = URI.encode_www_form(form_data)
+          end
+          @logger.debug("HTTPレスポンス: status=#{response.status}, url=#{url}")
+
+          if response.status == 503
+            if retries < @max_retries
+              retries += 1
+              @logger.warn("503 Service Unavailable: #{url} - リトライ #{retries}/#{@max_retries}")
+              next
+            else
+              @logger.error("サーバーエラー (503): #{url} - リトライ回数超過")
+              raise FetchError.new("サーバーエラー (503): #{url} - リトライ回数超過", url: url, status: 503)
+            end
+          end
+
+          # エラーステータスコードのチェック
+          case response.status
+          when 404
+            @logger.warn("ページが見つかりません: #{url}")
+            raise FetchError.new("ページが見つかりません: #{url}", url: url, status: 404)
+          when 500..599
+            @logger.error("サーバーエラー (#{response.status}): #{url}")
+            raise FetchError.new("サーバーエラー (#{response.status}): #{url}", url: url, status: response.status)
+          end
+
+          return FetchResult.new(
+            body: response.body,
+            status: response.status,
+            headers: response.headers,
+            url: url
+          )
+        rescue URI::InvalidURIError, Addressable::URI::InvalidURIError => e
+          @logger.error("不正なURL: #{url} - #{e.message}")
+          raise FetchError.new("不正なURL: #{url}", url: url, original_error: e)
+        rescue Faraday::TimeoutError => e
+          @logger.error("タイムアウト: #{url}")
+          raise FetchError.new("タイムアウト: #{url}", url: url, original_error: e)
+        rescue Faraday::ConnectionFailed => e
+          @logger.error("接続失敗: #{url} - #{e.message}")
+          raise FetchError.new("接続失敗: #{url}", url: url, original_error: e)
+        rescue Faraday::Error => e
+          @logger.error("HTTP取得エラー: #{e.message}")
+          raise FetchError.new("HTTP取得エラー: #{e.message}", url: url, original_error: e)
+        end
+      end
+    end
+
     def fetch_binary(url)
       retries = 0
 
