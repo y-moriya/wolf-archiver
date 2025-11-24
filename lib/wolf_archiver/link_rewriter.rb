@@ -83,6 +83,11 @@ module WolfArchiver
         return link.url
       end
       
+      unless ascii_only_url?(link.url)
+        @logger.debug("[リンク] 非ASCII URL: #{original_url} → # (無効なURL)")
+        return '#'
+      end
+      
       target_path = @path_mapper.url_to_path(link.url)
       
       if target_path.nil?
@@ -109,6 +114,11 @@ module WolfArchiver
         return asset.url
       end
       
+      unless ascii_only_url?(asset.url)
+        @logger.debug("[アセット] 非ASCII URL: #{original_url} → # (無効なURL)")
+        return '#'
+      end
+      
       target_path = @path_mapper.url_to_path(asset.url)
       
       if target_path.nil?
@@ -127,6 +137,10 @@ module WolfArchiver
       uri.host != @base_domain && !uri.host.end_with?(".#{@base_domain}")
     rescue
       false
+    end
+
+    def ascii_only_url?(url)
+      url.ascii_only?
     end
 
     def compute_relative_path(from_path, to_path)
