@@ -278,7 +278,7 @@ module WolfArchiver
       doc.css('a').each_with_index do |link, i|
         href = link['href']
         @logger.debug("Link check [#{i}]: #{href}") if i < 10
-        next unless href =~ /[?&](?:turn|DATE)=(\d+)/
+        next unless href =~ /[?&](?:turn|DATE|date)=(\d+)/
 
         day = ::Regexp.last_match(1).to_i
         min_day = day if day < min_day

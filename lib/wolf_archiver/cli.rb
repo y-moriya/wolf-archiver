@@ -11,7 +11,7 @@ module WolfArchiver
     end
     desc 'fetch SITE_NAME', 'サイトをアーカイブ'
     option :output, aliases: '-o', default: './archive', desc: '出力ディレクトリ'
-    option :config, aliases: '-c', default: 'config/sites.yml', desc: '設定ファイル'
+    option :config, aliases: '-c', default: 'config/sites', desc: '設定ファイルまたはディレクトリ'
     option :village_ids, type: :array, desc: '取得する村IDリスト'
     option :user_ids, type: :array, desc: '取得するユーザーIDリスト'
     option :auto_discover, type: :boolean, default: false, desc: '自動検出'
@@ -66,7 +66,7 @@ module WolfArchiver
     end
 
     desc 'list', 'サイト一覧を表示'
-    option :config, aliases: '-c', default: 'config/sites.yml', desc: '設定ファイル'
+    option :config, aliases: '-c', default: 'config/sites', desc: '設定ファイルまたはディレクトリ'
     def list
       @logger.info("list コマンド実行開始")
       @logger.info("設定ファイル: #{options[:config]}")

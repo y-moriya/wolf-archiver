@@ -1,0 +1,62 @@
+# 人狼天国
+name: "人狼天国"
+
+# ベースURL
+base_url: "http://localhost:8082/wolften/index.cgi"
+
+# 文字エンコーディング（Shift_JIS, EUC-JP, UTF-8）
+encoding: "EUC-JP"
+
+# リクエスト間隔（秒）
+wait_time: 0
+
+# day範囲検出時の初期値（デフォルト: 0）
+initial_day: 0
+
+# アセット設定
+assets:
+  download: true
+  types:
+    - css
+    - js
+    - images
+  # css_dir: "assets/css"
+  # js_dir: "assets/js"
+  # images_dir: "assets/images"
+
+# リンク書き換え設定
+link_rewrite:
+  enabled: true
+  exclude_domains: []
+  fallback: "#"
+
+# 村一覧HTML生成設定
+# generate_village_list_html: true  # trueの場合、village_list.htmlから村一覧のHTMLを生成
+
+# ページ定義
+pages:
+  index: ""
+  village_list: "?villist=all"
+  village_index: "?vid=%{village_id}&date=0&log=all"
+  village: "?vid=%{village_id}&date=%{date}&log=all"
+  village_method: "GET"  # 村ページ取得のHTTPメソッド (GET/POST、デフォルト: GET)
+  static:
+    - "?cmd=doc"
+
+# パスマッピング（URL → ファイルパス）
+path_mapping:
+  # パラメータベースのマッピング（新形式）
+  # URLパラメータの順序に依存せず、必要なパラメータで判定
+  - params:
+      vid: '(\d+)'
+      date: '(\d+)'
+    path: 'villages/%{vid}/day%{date}.html'
+  - params:
+      cmd: 'doc'
+    path: 'static/doc.html'
+
+  # 正規表現ベースのマッピング（旧形式・後方互換性維持）
+  - pattern: 'index.cgi'
+    path: 'village_list.html'
+  - pattern: '\?cmd=doc'
+    path: 'static/doc.html'

@@ -6,26 +6,28 @@ require 'uri'
 
 module WolfArchiver
   class ConfigLoader
-    def initialize(config_path)
+    def initialize(config_path = nil)
       @logger = LoggerConfig.logger('ConfigLoader')
-      @config_path = config_path
+      
+      # デフォルトのconfig_pathを設定
+      if config_path.nil?
+        config_path = File.join(File.dirname(__FILE__), '../../config/sites')
+      end
 
       @logger.info("設定ファイル読み込み開始: #{config_path}")
 
-      unless File.exist?(config_path)
-        @logger.error("設定ファイルが見つかりません: #{config_path}")
-        raise ConfigError, "設定ファイルが見つかりません: #{config_path}"
-      end
+      # configをハッシュとして初期化
+      @config = { 'sites' => {} }
 
-      begin
-        @config = YAML.load_file(config_path, permitted_classes: [Symbol])
-        @logger.debug('YAMLパース成功')
-      rescue Psych::SyntaxError, Psych::ParserError => e
-        @logger.error("YAMLパースエラー: #{e.message}")
-        raise ConfigError, "YAMLパースエラー: #{e.message}"
-      rescue StandardError => e
-        @logger.error("設定ファイル読み込み失敗: #{e.message}")
-        raise ConfigError, "設定ファイル読み込み失敗: #{e.message}"
+      # ディレクトリからの読み込み
+      if File.directory?(config_path)
+        load_sites_directory(config_path)
+      elsif File.file?(config_path)
+        # 後方互換性: 単一ファイルからの読み込み
+        load_sites_file(config_path)
+      else
+        @logger.error("設定ファイルまたはディレクトリが見つかりません: #{config_path}")
+        raise ConfigError, "設定ファイルまたはディレクトリが見つかりません: #{config_path}"
       end
 
       validate_config
@@ -51,7 +53,52 @@ module WolfArchiver
       sites.keys || []
     end
 
+
     private
+
+    def load_sites_directory(directory_path)
+      @logger.info("ディレクトリから設定を読み込み: #{directory_path}")
+      
+      yml_files = Dir.glob(File.join(directory_path, '*.yml'))
+      
+      if yml_files.empty?
+        @logger.warn("設定ファイルが見つかりません: #{directory_path}")
+        return
+      end
+
+      yml_files.each do |file_path|
+        site_name = File.basename(file_path, '.yml')
+        @logger.debug("サイト設定読み込み: #{site_name} (#{file_path})")
+        
+        begin
+          site_data = YAML.load_file(file_path, permitted_classes: [Symbol])
+          @config['sites'][site_name] = site_data
+          @logger.debug("サイト '#{site_name}' の設定を読み込みました")
+        rescue Psych::SyntaxError, Psych::ParserError => e
+          @logger.error("YAMLパースエラー (#{file_path}): #{e.message}")
+          raise ConfigError, "YAMLパースエラー (#{file_path}): #{e.message}"
+        rescue StandardError => e
+          @logger.error("設定ファイル読み込み失敗 (#{file_path}): #{e.message}")
+          raise ConfigError, "設定ファイル読み込み失敗 (#{file_path}): #{e.message}"
+        end
+      end
+    end
+
+    def load_sites_file(file_path)
+      @logger.info("ファイルから設定を読み込み: #{file_path}")
+      
+      begin
+        @config = YAML.load_file(file_path, permitted_classes: [Symbol])
+        @logger.debug('YAMLパース成功')
+      rescue Psych::SyntaxError, Psych::ParserError => e
+        @logger.error("YAMLパースエラー: #{e.message}")
+        raise ConfigError, "YAMLパースエラー: #{e.message}"
+      rescue StandardError => e
+        @logger.error("設定ファイル読み込み失敗: #{e.message}")
+        raise ConfigError, "設定ファイル読み込み失敗: #{e.message}"
+      end
+    end
+
 
     def validate_config
       @logger.debug('設定ファイル検証開始')
