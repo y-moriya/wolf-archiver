@@ -2,6 +2,7 @@
 # 詳細仕様: spec/wolf_archiver_spec.md を参照
 
 require 'tty-progressbar'
+require 'thread'
 require_relative 'village_list_generator'
 
 module WolfArchiver
@@ -24,13 +25,15 @@ module WolfArchiver
         pages: { total: 0, succeeded: 0, failed: 0 },
         assets: { total: 0, succeeded: 0, failed: 0, skipped: 0 }
       }
+      
+      @stats_mutex = Mutex.new
 
       setup_modules
       @logger.info('WolfArchiver初期化完了')
     end
 
     def run(village_ids: nil, user_ids: nil, auto_discover: false,
-            users_only: false, villages_only: false, static_only: false, force: false)
+            users_only: false, villages_only: false, static_only: false, force: false, concurrency: 1)
       @logger.info('=' * 60)
       @logger.info('アーカイブ処理開始')
       @logger.info("  - site: #{@site_name}")
@@ -41,6 +44,14 @@ module WolfArchiver
       @logger.info("  - villages_only: #{villages_only}")
       @logger.info("  - static_only: #{static_only}")
       @logger.info("  - force: #{force}")
+      
+      # localhostの場合のみ並列実行を許可
+      effective_concurrency = @site_config.localhost? ? concurrency : 1
+      if !@site_config.localhost? && concurrency > 1
+        @logger.warn("非localhostのため並列実行を無効化します（並列数: #{concurrency} → 1）")
+        puts "警告: 非localhostのため並列実行を無効化します（並列数: #{concurrency} → 1）"
+      end
+      @logger.info("  - concurrency: #{effective_concurrency}")
       @logger.info('=' * 60)
 
       pages = determine_pages(
@@ -60,7 +71,7 @@ module WolfArchiver
 
       @logger.info("ダウンロード対象: #{pages.size}ページ")
       puts "ダウンロード対象: #{pages.size}ページ"
-      process_pages(pages, force: force)
+      process_pages(pages, force: force, concurrency: effective_concurrency)
 
       @end_time = Time.now
       result = build_result
@@ -468,8 +479,8 @@ module WolfArchiver
       sorted_ids
     end
 
-    def process_pages(pages, force: false)
-      @logger.info("ページ処理開始: #{pages.size}件")
+    def process_pages(pages, force: false, concurrency: 1)
+      @logger.info("ページ処理開始: #{pages.size}件（並列数: #{concurrency}）")
       progressbar = TTY::ProgressBar.new(
         '[:bar] :current/:total :percent',
         total: pages.size
@@ -480,21 +491,61 @@ module WolfArchiver
       queue = Queue.new
       pages.each { |page| queue << page }
 
-      until queue.empty?
-        page = queue.pop
-        @logger.debug("ページ処理: #{page[:url]} => #{page[:path]}")
+      # 並列数が1の場合は従来の順次処理
+      if concurrency == 1
+        until queue.empty?
+          page = queue.pop
+          @logger.debug("ページ処理: #{page[:url]} => #{page[:path]}")
 
-        begin
-          process_single_page(page, force: force)
-          @stats[:pages][:succeeded] += 1
-        rescue StandardError => e
-          @logger.error("ページ処理エラー: #{page[:url]} - #{e.message}")
-          puts "エラー: #{page[:url]} - #{e.message}"
-          @stats[:pages][:failed] += 1
-        ensure
-          @stats[:pages][:total] += 1
-          progressbar.advance
+          begin
+            process_single_page(page, force: force)
+            @stats[:pages][:succeeded] += 1
+          rescue StandardError => e
+            @logger.error("ページ処理エラー: #{page[:url]} - #{e.message}")
+            puts "エラー: #{page[:url]} - #{e.message}"
+            @stats[:pages][:failed] += 1
+          ensure
+            @stats[:pages][:total] += 1
+            progressbar.advance
+          end
         end
+      else
+        # 並列処理
+        threads = []
+        concurrency.times do
+          threads << Thread.new do
+            until queue.empty?
+              begin
+                page = queue.pop(true) # non_block = true
+              rescue ThreadError
+                # キューが空の場合
+                break
+              end
+
+              @logger.debug("ページ処理: #{page[:url]} => #{page[:path]}")
+
+              begin
+                process_single_page(page, force: force)
+                @stats_mutex.synchronize do
+                  @stats[:pages][:succeeded] += 1
+                end
+              rescue StandardError => e
+                @logger.error("ページ処理エラー: #{page[:url]} - #{e.message}")
+                puts "エラー: #{page[:url]} - #{e.message}"
+                @stats_mutex.synchronize do
+                  @stats[:pages][:failed] += 1
+                end
+              ensure
+                @stats_mutex.synchronize do
+                  @stats[:pages][:total] += 1
+                end
+                progressbar.advance
+              end
+            end
+          end
+        end
+
+        threads.each(&:join)
       end
 
       progressbar.finish
@@ -528,10 +579,12 @@ module WolfArchiver
       if @site_config.assets[:download] && parse_result.assets.any?
         download_result = @asset_downloader.download(parse_result.assets)
 
-        @stats[:assets][:total] += download_result.total
-        @stats[:assets][:succeeded] += download_result.succeeded.size
-        @stats[:assets][:failed] += download_result.failed.size
-        @stats[:assets][:skipped] += download_result.skipped.size
+        @stats_mutex.synchronize do
+          @stats[:assets][:total] += download_result.total
+          @stats[:assets][:succeeded] += download_result.succeeded.size
+          @stats[:assets][:failed] += download_result.failed.size
+          @stats[:assets][:skipped] += download_result.skipped.size
+        end
       end
 
       base_domain = URI.parse(@site_config.base_url).host

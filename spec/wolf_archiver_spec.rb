@@ -41,6 +41,7 @@ RSpec.describe WolfArchiver::WolfArchiver do
     allow(site_config).to receive(:path_mapping).and_return([])
     allow(site_config).to receive(:assets).and_return({ download: true })
     allow(site_config).to receive(:pages).and_return(pages_config)
+    allow(site_config).to receive(:generate_village_list_html).and_return(false)
 
     # Mock other dependencies
     allow(WolfArchiver::Storage).to receive(:new).and_return(storage)
