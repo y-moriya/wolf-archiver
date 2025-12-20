@@ -1,0 +1,86 @@
+# 人狼＠欧州
+name: "人狼＠欧州"
+
+# ベースURL
+base_url: "http://localhost:8086/skype/index.rb"
+
+# 文字エンコーディング（Shift_JIS, EUC-JP, UTF-8）
+encoding: "EUC-JP"
+
+# リクエスト間隔（秒）
+wait_time: 0
+
+# day範囲検出時の初期値（デフォルト: 0）
+initial_day: 0
+
+# アセット設定
+assets:
+  download: true
+  types:
+    - css
+    - js
+    - images
+  # css_dir: "assets/css"
+  # js_dir: "assets/js"
+  # images_dir: "assets/images"
+
+# リンク書き換え設定
+link_rewrite:
+  enabled: true
+  exclude_domains: []
+  fallback: "#"
+
+# 村一覧HTML生成設定
+# generate_village_list_html: true  # trueの場合、village_list.htmlから村一覧のHTMLを生成
+
+# ページ定義
+pages:
+  index: ""
+  village_list: "?view=all"
+  village_index: "?vil_id=%{village_id}&date=0&log=all"
+  village: "?vil_id=%{village_id}&date=%{date}&log=all"
+  village_method: "GET"  # 村ページ取得のHTTPメソッド (GET/POST、デフォルト: GET)
+  static:
+    - "?cmd=doc"
+    - "?cmd=europe"
+    - "?cmd=neighbour"
+    - "?cmd=bbs"
+    - "?cmd=marchen"
+
+# パスマッピング（URL → ファイルパス）
+path_mapping:
+  # パラメータベースのマッピング（新形式）
+  # URLパラメータの順序に依存せず、必要なパラメータで判定
+  - params:
+      vil_id: '(\d+)'
+      date: '(\d+)'
+    path: 'villages/%{vil_id}/day%{date}.html'
+  - params:
+      cmd: 'doc'
+    path: 'static/doc.html'
+  - params:
+      cmd: 'europe'
+    path: 'static/europe.html'
+  - params:
+      cmd: 'neighbour'
+    path: 'static/neighbour.html'
+  - params:
+      cmd: 'bbs'
+    path: 'static/bbs.html'
+  - params:
+      cmd: 'marchen'
+    path: 'static/marchen.html'
+
+  # 正規表現ベースのマッピング（旧形式・後方互換性維持）
+  - pattern: 'index.rb'
+    path: 'village_list.html'
+  - pattern: '\?cmd=doc'
+    path: 'static/doc.html'
+  - pattern: '\?cmd=europe'
+    path: 'static/europe.html'
+  - pattern: '\?cmd=neighbour'
+    path: 'static/neighbour.html'
+  - pattern: '\?cmd=bbs'
+    path: 'static/bbs.html'
+  - pattern: '\?cmd=marchen'
+    path: 'static/marchen.html'
