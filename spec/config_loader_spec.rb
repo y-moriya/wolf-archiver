@@ -155,7 +155,7 @@ RSpec.describe WolfArchiver::ConfigLoader do
 
         expect {
           described_class.new(non_existent_path)
-        }.to raise_error(WolfArchiver::ConfigError, /設定ファイルが見つかりません/)
+        }.to raise_error(WolfArchiver::ConfigError, /設定ファイルまたはディレクトリが見つかりません/)
       end
 
       it 'YAMLパースエラーの場合は ConfigError を発生させる' do
