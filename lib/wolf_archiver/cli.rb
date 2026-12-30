@@ -62,6 +62,32 @@ module WolfArchiver
       exit 1
     end
 
+    desc 'regenerate_village_list SITE_NAME', '村一覧HTMLを再生成'
+    option :output, aliases: '-o', default: './archive', desc: '出力ディレクトリ'
+    option :config, aliases: '-c', default: 'config/sites', desc: '設定ファイルまたはディレクトリ'
+    option :inplace, type: :boolean, default: false, desc: '既存のvillage_list.htmlのリンクを直接書き換える'
+    def regenerate_village_list(site_name)
+      @logger.info("=" * 60)
+      @logger.info("regenerate_village_list コマンド実行開始")
+      @logger.info("サイト名: #{site_name}")
+      @logger.info("=" * 60)
+      
+      archiver = WolfArchiver.new(
+        site_name: site_name,
+        config_path: options[:config],
+        output_dir: options[:output]
+      )
+      
+      archiver.regenerate_village_list(inplace: options[:inplace])
+      
+      @logger.info("regenerate_village_list コマンド実行完了")
+    rescue => e
+      @logger.error("regenerate_village_list コマンド実行エラー: #{e.message}")
+      @logger.error("バックトレース: #{e.backtrace.first(5).join("\n")}")
+      error("エラー: #{e.message}")
+      exit 1
+    end
+
     desc 'version', 'バージョンを表示'
     def version
       @logger.info("version コマンド実行")

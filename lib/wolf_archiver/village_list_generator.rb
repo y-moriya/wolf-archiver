@@ -16,13 +16,20 @@ module WolfArchiver
 
     # 村一覧HTMLを生成
     #
-    # @param html_content [String] village_list.htmlのHTMLコンテンツ
+    # @param html_content [String, nil] village_list.htmlのHTMLコンテンツ
+    # @param storage [WolfArchiver::Storage, nil] フォールバック用のストレージ
     # @return [String] 生成されたHTML
-    def generate(html_content)
+    def generate(html_content, storage: nil)
       @logger.info('村一覧HTML生成開始')
       
-      doc = Nokogiri::HTML(html_content)
-      villages = extract_villages(doc)
+      doc = Nokogiri::HTML(html_content) if html_content
+      villages = doc ? extract_villages(doc) : []
+      
+      # htmlからの抽出結果が0件で、かつ storage が与えられている場合はローカルディレクトリから抽出
+      if villages.empty? && storage
+        @logger.info('HTMLからの村情報抽出が0件だったため、ローカルディレクトリからの抽出を試みます')
+        villages = extract_villages_from_storage(storage)
+      end
       
       if villages.empty?
         @logger.warn('村一覧が見つかりませんでした')
@@ -33,7 +40,75 @@ module WolfArchiver
       generate_html(villages)
     end
 
+    # 既存の village_list.html のリンクを直接書き換える
+    #
+    # @param html_content [String] 元の HTML コンテンツ
+    # @param storage [WolfArchiver::Storage] 保存先のストレージ（村の存在確認用）
+    # @return [String] 書き換え後の HTML
+    def modify_original(html_content, storage:)
+      return html_content unless html_content
+
+      @logger.info('村一覧HTMLの直接書き換え(inplace)開始')
+      doc = Nokogiri::HTML(html_content)
+      modified_count = 0
+      
+      doc.css('a').each do |a_tag|
+        parent_text = a_tag.parent.text
+        # 例: "306村" のような記述から村番号を抽出
+        if parent_text.match(/(\d+)\s*村/)
+          village_id = Regexp.last_match(1).to_i
+          if storage.exist?("villages/#{village_id}")
+            village_path = build_village_path(village_id)
+            if a_tag['href'] != village_path
+              a_tag['href'] = village_path
+              modified_count += 1
+            end
+          end
+        end
+      end
+
+      @logger.info("#{modified_count}件のリンクを書き換えました")
+      doc.to_html
+    end
+
     private
+
+    # ローカルディレクトリから村情報を抽出
+    #
+    # @param storage [WolfArchiver::Storage] ローカルアクセス用のストレージインスタンス
+    # @return [Array<Hash>] 村情報の配列
+    def extract_villages_from_storage(storage)
+      villages = []
+      return villages unless storage.exist?('villages')
+      
+      # villages ディレクトリ配下のディレクトリ一覧を取得
+      dir_names = storage.directories('villages')
+      dir_names.each do |dir_name|
+        next unless dir_name.match?(/^\d+$/)
+        
+        village_id = dir_name.to_i
+        village_path = build_village_path(village_id)
+        title = "村 #{village_id}番"
+        
+        # index.html または day0.html などの HTML からタイトルを抽出
+        html = storage.read("villages/#{village_id}/index.html") || 
+               storage.read("villages/#{village_id}/day0.html")
+               
+        if html && html.match(/<title>(.*?)<\/title>/i)
+          extracted_title = Regexp.last_match(1).strip
+          # 必要に応じてサイト名などを削る処理を入れることも可能
+          title = extracted_title
+        end
+        
+        villages << {
+          id: village_id,
+          name: title,
+          path: village_path
+        }
+      end
+      
+      villages.sort_by { |v| v[:id] }
+    end
 
     # HTMLから村情報を抽出
     #

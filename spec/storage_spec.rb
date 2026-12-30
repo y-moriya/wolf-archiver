@@ -176,6 +176,31 @@ RSpec.describe WolfArchiver::Storage do
     end
   end
 
+  describe '#directories' do
+    context '正常系' do
+      it 'ディレクトリ一覧を取得できる' do
+        storage.save('villages/1/index.html', 'content')
+        storage.save('villages/2/index.html', 'content')
+        storage.save('villages/test.txt', 'content')
+
+        dirs = storage.directories('villages')
+        expect(dirs).to contain_exactly('1', '2')
+        expect(dirs).not_to include('test.txt')
+      end
+
+      it '空ディレクトリの場合は空配列を返す' do
+        FileUtils.mkdir_p(File.join(base_dir, 'empty_dir'))
+        expect(storage.directories('empty_dir')).to eq([])
+      end
+    end
+
+    context '異常系' do
+      it '存在しないディレクトリの場合は空配列を返す' do
+        expect(storage.directories('nonexistent')).to eq([])
+      end
+    end
+  end
+
   describe '#absolute_path' do
     it '絶対パスを取得できる' do
       path = storage.absolute_path('test.html')

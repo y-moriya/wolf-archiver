@@ -86,6 +86,48 @@ module WolfArchiver
       result
     end
 
+    # 村一覧HTMLを再生成
+    #
+    # 既存の village_list.html からシンプルな村一覧HTMLを再生成する。
+    # サーバーへの再アクセスは行わない。
+    # @param inplace [Boolean] trueの場合、既存のvillage_list.htmlのリンクを直接書き換えて上書きする
+    def regenerate_village_list(inplace: false)
+      @logger.info("村一覧HTML再生成開始 (inplace: #{inplace})")
+
+      html_content = @storage.read('village_list.html')
+      if html_content.nil?
+        @logger.warn('village_list.html が見つかりません。ローカルディレクトリのみから抽出を試みます。')
+        puts '警告: village_list.html が見つかりません。ローカルディレクトリのみから抽出を試みます。'
+      end
+
+      generator = VillageListGenerator.new(@site_config, @path_mapper)
+      
+      if inplace
+        if html_content.nil?
+          @logger.error('inplace モードですが、元となる village_list.html が存在しません')
+          puts 'エラー: inplace モードですが、元となる village_list.html が存在しません。'
+          return false
+        end
+        generated_html = generator.modify_original(html_content, storage: @storage)
+        output_path = 'village_list.html'
+      else
+        generated_html = generator.generate(html_content, storage: @storage)
+        output_path = 'village_list_generated.html'
+      end
+
+      @storage.save(output_path, generated_html)
+
+      full_path = @storage.absolute_path(output_path)
+      @logger.info("村一覧HTMLを更新しました: #{full_path}")
+      puts "村一覧HTMLを更新しました: #{full_path}"
+      true
+    rescue StandardError => e
+      @logger.error("村一覧HTML再生成に失敗しました: #{e.message}")
+      @logger.debug(e.backtrace.join("\n"))
+      puts "エラー: #{e.message}"
+      false
+    end
+
     private
 
     def setup_modules

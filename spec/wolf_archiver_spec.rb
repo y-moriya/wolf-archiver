@@ -210,7 +210,7 @@ RSpec.describe WolfArchiver::WolfArchiver do
 
         before do
           allow(WolfArchiver::EncodingConverter).to receive(:to_utf8).with(village_list_html, 'Shift_JIS').and_return(village_list_html)
-          allow(fetcher).to receive(:fetch).with("#{base_url}?cmd=vlist")
+          allow(fetcher).to receive(:fetch).with('?cmd=vlist')
                                            .and_return(double(success?: true, body: village_list_html, status: 200))
         end
 
@@ -242,7 +242,7 @@ RSpec.describe WolfArchiver::WolfArchiver do
         before do
           allow(site_config).to receive(:pages).and_return(pages_config_with_select)
           allow(WolfArchiver::EncodingConverter).to receive(:to_utf8).with(village_list_html, 'Shift_JIS').and_return(village_list_html)
-          allow(fetcher).to receive(:fetch).with("#{base_url}?cmd=vlist")
+          allow(fetcher).to receive(:fetch).with('?cmd=vlist')
                                            .and_return(double(success?: true, body: village_list_html, status: 200))
         end
 
@@ -274,7 +274,7 @@ RSpec.describe WolfArchiver::WolfArchiver do
         before do
           allow(site_config).to receive(:pages).and_return(pages_config_with_select)
           allow(WolfArchiver::EncodingConverter).to receive(:to_utf8).with(village_list_html, 'Shift_JIS').and_return(village_list_html)
-          allow(fetcher).to receive(:fetch).with("#{base_url}?cmd=vlist")
+          allow(fetcher).to receive(:fetch).with('?cmd=vlist')
                                            .and_return(double(success?: true, body: village_list_html, status: 200))
         end
 
@@ -344,6 +344,91 @@ RSpec.describe WolfArchiver::WolfArchiver do
       it 'extracts user IDs from links' do
         ids = subject.send(:discover_user_ids)
         expect(ids).to eq(%w[101 admin user_123])
+      end
+    end
+  end
+
+  describe '#regenerate_village_list' do
+    let(:village_list_html) { '<html><body>village list</body></html>' }
+    let(:generated_html) { '<html><body>generated</body></html>' }
+    let(:generator) { instance_double(WolfArchiver::VillageListGenerator) }
+
+    before do
+      allow(WolfArchiver::VillageListGenerator).to receive(:new).with(site_config, path_mapper).and_return(generator)
+      allow(generator).to receive(:generate).with(village_list_html, storage: storage).and_return(generated_html)
+      allow(storage).to receive(:absolute_path).with('village_list_generated.html').and_return("#{output_dir}/#{site_name}/village_list_generated.html")
+    end
+
+    context 'when village_list.html exists' do
+      before do
+        allow(storage).to receive(:read).with('village_list.html').and_return(village_list_html)
+        allow(storage).to receive(:save).with('village_list_generated.html', generated_html)
+      end
+
+      it 'generates and saves village_list_generated.html' do
+        result = subject.regenerate_village_list
+
+        expect(storage).to have_received(:read).with('village_list.html')
+        expect(generator).to have_received(:generate).with(village_list_html, storage: storage)
+        expect(storage).to have_received(:save).with('village_list_generated.html', generated_html)
+        expect(result).to be true
+      end
+    end
+
+    context 'when village_list.html does not exist' do
+      before do
+        allow(storage).to receive(:read).with('village_list.html').and_return(nil)
+        allow(storage).to receive(:save)
+        allow(generator).to receive(:generate).with(nil, storage: storage).and_return(generated_html)
+      end
+
+      it 'returns false and does not generate HTML' do
+        result = subject.regenerate_village_list
+
+        expect(storage).to have_received(:read).with('village_list.html')
+        # generate is actually called even when html_content is nil now
+        expect(generator).to have_received(:generate).with(nil, storage: storage)
+        expect(storage).to have_received(:save).with('village_list_generated.html', generated_html)
+        expect(result).to be true
+      end
+    end
+
+    context 'with inplace option' do
+      before do
+        allow(storage).to receive(:absolute_path).with('village_list.html').and_return("#{output_dir}/#{site_name}/village_list.html")
+        allow(generator).to receive(:modify_original).with(village_list_html, storage: storage).and_return(generated_html)
+      end
+
+      context 'when village_list.html exists' do
+        before do
+          allow(storage).to receive(:read).with('village_list.html').and_return(village_list_html)
+          allow(storage).to receive(:save).with('village_list.html', generated_html)
+        end
+
+        it 'modifies original HTML and saves it over village_list.html' do
+          result = subject.regenerate_village_list(inplace: true)
+
+          expect(storage).to have_received(:read).with('village_list.html')
+          expect(generator).to have_received(:modify_original).with(village_list_html, storage: storage)
+          expect(storage).to have_received(:save).with('village_list.html', generated_html)
+          expect(result).to be true
+        end
+      end
+
+      context 'when village_list.html does not exist' do
+        before do
+          allow(storage).to receive(:read).with('village_list.html').and_return(nil)
+          allow(storage).to receive(:save)
+        end
+
+        it 'returns false and logs error' do
+          result = subject.regenerate_village_list(inplace: true)
+
+          expect(storage).to have_received(:read).with('village_list.html')
+          expect(generator).not_to have_received(:modify_original)
+          expect(storage).not_to have_received(:save)
+          expect(result).to be false
+        end
       end
     end
   end

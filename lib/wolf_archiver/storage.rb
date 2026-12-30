@@ -72,6 +72,17 @@ module WolfArchiver
       nil
     end
 
+    def directories(relative_path)
+      path = normalize_path(relative_path)
+      full_path = File.join(@base_dir, path)
+      return [] unless Dir.exist?(full_path)
+      
+      Dir.entries(full_path)
+         .select { |f| File.directory?(File.join(full_path, f)) && f !~ /^\./ }
+    rescue => _e
+      []
+    end
+
     def absolute_path(relative_path)
       File.join(@base_dir, normalize_path(relative_path))
     end
